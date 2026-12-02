@@ -42,6 +42,8 @@ for fault isolation and natural backpressure.
 
 ## Installation
 
+Requires Elixir 1.17+ and Erlang/OTP 27+.
+
 Add `dimse` to your `mix.exs` dependencies:
 
 ```elixir

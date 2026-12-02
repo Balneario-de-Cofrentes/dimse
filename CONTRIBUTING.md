@@ -7,8 +7,8 @@ for submitting changes.
 
 ### Prerequisites
 
-- Elixir >= 1.16
-- Erlang/OTP >= 26
+- Elixir >= 1.17
+- Erlang/OTP >= 27
 
 ### Getting Started
 
@@ -31,7 +31,7 @@ mix docs                         # Generate documentation
 
 ## Submitting Changes
 
-1. Fork the repository and create a branch from `main`
+1. Fork the repository and create a branch from `master`
 2. Make your changes
 3. Ensure all tests pass: `mix test`
 4. Ensure code is formatted: `mix format --check-formatted`
