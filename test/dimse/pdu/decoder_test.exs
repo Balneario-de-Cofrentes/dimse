@@ -81,6 +81,14 @@ defmodule Dimse.Pdu.DecoderTest do
       assert {:error, {:unknown_pdu_type, 0xFF}} = Decoder.decode(binary)
     end
 
+    test "non-DICOM traffic with unknown PDU type rejects immediately instead of buffering" do
+      assert {:error, {:unknown_pdu_type, 0x47}} = Decoder.decode("GET / HTTP/1.1\r\n\r\n")
+
+      # TLS ClientHello (0x16, version 0x0301, large declared length)
+      tls_hello = <<0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00>>
+      assert {:error, {:unknown_pdu_type, 0x16}} = Decoder.decode(tls_hello)
+    end
+
     test "non-zero reserved byte in PDU header is ignored per PS3.8" do
       binary = <<0x05, 0x01, 4::32, 0::32>>
       assert {:ok, %Pdu.ReleaseRq{}, <<>>} = Decoder.decode(binary)

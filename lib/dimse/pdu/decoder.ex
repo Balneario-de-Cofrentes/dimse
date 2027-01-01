@@ -34,6 +34,11 @@ defmodule Dimse.Pdu.Decoder do
   # Need at least 6 bytes for header
   def decode(data) when byte_size(data) < 6, do: {:incomplete, data}
 
+  # Unknown PDU type — reject before checking length so non-DICOM traffic does not buffer
+  def decode(<<type, _reserved, _length::32, _::binary>>) when type not in 0x01..0x07 do
+    {:error, {:unknown_pdu_type, type}}
+  end
+
   # Check if we have the full payload
   def decode(<<_type, _reserved, length::32, payload::binary>> = data)
       when byte_size(payload) < length do
@@ -82,11 +87,6 @@ defmodule Dimse.Pdu.Decoder do
   # A-ABORT (type 0x07) — PS3.8 Section 9.3.8
   def decode(<<0x07, _reserved1, 4::32, _reserved2::16, source, reason, rest::binary>>) do
     {:ok, %Pdu.Abort{source: source, reason: reason}, rest}
-  end
-
-  # Unknown PDU type
-  def decode(<<type, _reserved, _length::32, _::binary>>) when type not in 0x01..0x07 do
-    {:error, {:unknown_pdu_type, type}}
   end
 
   def decode(<<_::binary>>), do: {:error, :malformed_pdu}
