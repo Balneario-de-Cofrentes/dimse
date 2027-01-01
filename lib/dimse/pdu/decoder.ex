@@ -35,13 +35,13 @@ defmodule Dimse.Pdu.Decoder do
   def decode(data) when byte_size(data) < 6, do: {:incomplete, data}
 
   # Check if we have the full payload
-  def decode(<<_type, 0x00, length::32, payload::binary>> = data)
+  def decode(<<_type, _reserved, length::32, payload::binary>> = data)
       when byte_size(payload) < length do
     {:incomplete, data}
   end
 
   # A-ASSOCIATE-RQ (type 0x01) — PS3.8 Section 9.3.2
-  def decode(<<0x01, 0x00, length::32, payload::binary-size(length), rest::binary>>) do
+  def decode(<<0x01, _reserved, length::32, payload::binary-size(length), rest::binary>>) do
     case parse_associate_rq(payload) do
       {:ok, pdu} -> {:ok, pdu, rest}
       {:error, _} = err -> err
@@ -49,7 +49,7 @@ defmodule Dimse.Pdu.Decoder do
   end
 
   # A-ASSOCIATE-AC (type 0x02) — PS3.8 Section 9.3.3
-  def decode(<<0x02, 0x00, length::32, payload::binary-size(length), rest::binary>>) do
+  def decode(<<0x02, _reserved, length::32, payload::binary-size(length), rest::binary>>) do
     case parse_associate_ac(payload) do
       {:ok, pdu} -> {:ok, pdu, rest}
       {:error, _} = err -> err
@@ -57,12 +57,12 @@ defmodule Dimse.Pdu.Decoder do
   end
 
   # A-ASSOCIATE-RJ (type 0x03) — PS3.8 Section 9.3.4
-  def decode(<<0x03, 0x00, 4::32, 0x00, result, source, reason, rest::binary>>) do
+  def decode(<<0x03, _reserved1, 4::32, _reserved2, result, source, reason, rest::binary>>) do
     {:ok, %Pdu.AssociateRj{result: result, source: source, reason: reason}, rest}
   end
 
   # P-DATA-TF (type 0x04) — PS3.8 Section 9.3.5
-  def decode(<<0x04, 0x00, length::32, payload::binary-size(length), rest::binary>>) do
+  def decode(<<0x04, _reserved, length::32, payload::binary-size(length), rest::binary>>) do
     case parse_pdv_items(payload, []) do
       {:ok, items} -> {:ok, %Pdu.PDataTf{pdv_items: items}, rest}
       {:error, _} = err -> err
@@ -70,22 +70,22 @@ defmodule Dimse.Pdu.Decoder do
   end
 
   # A-RELEASE-RQ (type 0x05) — PS3.8 Section 9.3.6
-  def decode(<<0x05, 0x00, 4::32, _reserved::32, rest::binary>>) do
+  def decode(<<0x05, _reserved1, 4::32, _reserved2::32, rest::binary>>) do
     {:ok, %Pdu.ReleaseRq{}, rest}
   end
 
   # A-RELEASE-RP (type 0x06) — PS3.8 Section 9.3.7
-  def decode(<<0x06, 0x00, 4::32, _reserved::32, rest::binary>>) do
+  def decode(<<0x06, _reserved1, 4::32, _reserved2::32, rest::binary>>) do
     {:ok, %Pdu.ReleaseRp{}, rest}
   end
 
   # A-ABORT (type 0x07) — PS3.8 Section 9.3.8
-  def decode(<<0x07, 0x00, 4::32, 0x00, 0x00, source, reason, rest::binary>>) do
+  def decode(<<0x07, _reserved1, 4::32, _reserved2::16, source, reason, rest::binary>>) do
     {:ok, %Pdu.Abort{source: source, reason: reason}, rest}
   end
 
   # Unknown PDU type
-  def decode(<<type, 0x00, _length::32, _::binary>>) do
+  def decode(<<type, _reserved, _length::32, _::binary>>) when type not in 0x01..0x07 do
     {:error, {:unknown_pdu_type, type}}
   end
 
@@ -154,7 +154,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Application Context Item (0x10)
   defp parse_variable_items(
-         <<0x10, 0x00, len::16, uid::binary-size(len), rest::binary>>,
+         <<0x10, _reserved, len::16, uid::binary-size(len), rest::binary>>,
          acc
        ) do
     parse_variable_items(rest, Map.put(acc, :application_context, uid))
@@ -162,7 +162,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Presentation Context Item - RQ (0x20)
   defp parse_variable_items(
-         <<0x20, 0x00, len::16, item_data::binary-size(len), rest::binary>>,
+         <<0x20, _reserved, len::16, item_data::binary-size(len), rest::binary>>,
          acc
        ) do
     case parse_presentation_context_rq(item_data) do
@@ -176,7 +176,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Presentation Context Item - AC (0x21)
   defp parse_variable_items(
-         <<0x21, 0x00, len::16, item_data::binary-size(len), rest::binary>>,
+         <<0x21, _reserved, len::16, item_data::binary-size(len), rest::binary>>,
          acc
        ) do
     case parse_presentation_context_ac(item_data) do
@@ -190,7 +190,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # User Information Item (0x50)
   defp parse_variable_items(
-         <<0x50, 0x00, len::16, ui_data::binary-size(len), rest::binary>>,
+         <<0x50, _reserved, len::16, ui_data::binary-size(len), rest::binary>>,
          acc
        ) do
     case parse_user_information(ui_data) do
@@ -200,7 +200,10 @@ defmodule Dimse.Pdu.Decoder do
   end
 
   # Skip unknown items
-  defp parse_variable_items(<<_type, 0x00, len::16, _data::binary-size(len), rest::binary>>, acc) do
+  defp parse_variable_items(
+         <<_type, _reserved, len::16, _data::binary-size(len), rest::binary>>,
+         acc
+       ) do
     parse_variable_items(rest, acc)
   end
 
@@ -208,7 +211,9 @@ defmodule Dimse.Pdu.Decoder do
 
   ## Presentation Context parsers
 
-  defp parse_presentation_context_rq(<<id, 0x00, 0x00, 0x00, sub_items::binary>>) do
+  defp parse_presentation_context_rq(
+         <<id, _reserved1, _reserved2, _reserved3, sub_items::binary>>
+       ) do
     case parse_syntax_items(sub_items) do
       {:ok, abstract, transfers} ->
         {:ok,
@@ -225,7 +230,7 @@ defmodule Dimse.Pdu.Decoder do
 
   defp parse_presentation_context_rq(_), do: {:error, :malformed_presentation_context}
 
-  defp parse_presentation_context_ac(<<id, 0x00, result, 0x00, sub_items::binary>>) do
+  defp parse_presentation_context_ac(<<id, _reserved1, result, _reserved2, sub_items::binary>>) do
     case parse_syntax_items(sub_items) do
       {:ok, _abstract, transfers} ->
         {:ok,
@@ -253,7 +258,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Abstract Syntax (0x30)
   defp parse_syntax_items(
-         <<0x30, 0x00, len::16, uid::binary-size(len), rest::binary>>,
+         <<0x30, _reserved, len::16, uid::binary-size(len), rest::binary>>,
          _abstract,
          transfers
        ) do
@@ -262,7 +267,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Transfer Syntax (0x40)
   defp parse_syntax_items(
-         <<0x40, 0x00, len::16, uid::binary-size(len), rest::binary>>,
+         <<0x40, _reserved, len::16, uid::binary-size(len), rest::binary>>,
          abstract,
          transfers
        ) do
@@ -283,13 +288,13 @@ defmodule Dimse.Pdu.Decoder do
   defp parse_user_info_items(<<>>, ui), do: {:ok, ui}
 
   # Max Length (0x51)
-  defp parse_user_info_items(<<0x51, 0x00, 4::16, length::32, rest::binary>>, ui) do
+  defp parse_user_info_items(<<0x51, _reserved, 4::16, length::32, rest::binary>>, ui) do
     parse_user_info_items(rest, %{ui | max_pdu_length: length})
   end
 
   # Implementation Class UID (0x52)
   defp parse_user_info_items(
-         <<0x52, 0x00, len::16, uid::binary-size(len), rest::binary>>,
+         <<0x52, _reserved, len::16, uid::binary-size(len), rest::binary>>,
          ui
        ) do
     parse_user_info_items(rest, %{ui | implementation_uid: uid})
@@ -297,7 +302,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Role Selection (0x54) — PS3.7 Annex D.3.3.4
   defp parse_user_info_items(
-         <<0x54, 0x00, len::16, data::binary-size(len), rest::binary>>,
+         <<0x54, _reserved, len::16, data::binary-size(len), rest::binary>>,
          ui
        ) do
     case parse_role_selection(data) do
@@ -311,7 +316,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # Implementation Version Name (0x55)
   defp parse_user_info_items(
-         <<0x55, 0x00, len::16, version::binary-size(len), rest::binary>>,
+         <<0x55, _reserved, len::16, version::binary-size(len), rest::binary>>,
          ui
        ) do
     parse_user_info_items(rest, %{ui | implementation_version: version})
@@ -319,7 +324,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # SOP Class Extended Negotiation (0x56) — PS3.7 Annex D.3.3.5
   defp parse_user_info_items(
-         <<0x56, 0x00, len::16, data::binary-size(len), rest::binary>>,
+         <<0x56, _reserved, len::16, data::binary-size(len), rest::binary>>,
          ui
        ) do
     case parse_sop_class_extended(data) do
@@ -333,7 +338,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # SOP Class Common Extended Negotiation (0x57) — PS3.7 Annex D.3.3.6
   defp parse_user_info_items(
-         <<0x57, 0x00, len::16, data::binary-size(len), rest::binary>>,
+         <<0x57, _reserved, len::16, data::binary-size(len), rest::binary>>,
          ui
        ) do
     case parse_sop_class_common_extended(data) do
@@ -350,7 +355,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # User Identity (0x58 — RQ) — PS3.7 Annex D.3.3.7
   defp parse_user_info_items(
-         <<0x58, 0x00, len::16, data::binary-size(len), rest::binary>>,
+         <<0x58, _reserved, len::16, data::binary-size(len), rest::binary>>,
          ui
        ) do
     case parse_user_identity(data) do
@@ -364,7 +369,7 @@ defmodule Dimse.Pdu.Decoder do
 
   # User Identity (0x59 — AC) — PS3.7 Annex D.3.3.8
   defp parse_user_info_items(
-         <<0x59, 0x00, len::16, data::binary-size(len), rest::binary>>,
+         <<0x59, _reserved, len::16, data::binary-size(len), rest::binary>>,
          ui
        ) do
     case parse_user_identity_ac(data) do
@@ -377,7 +382,10 @@ defmodule Dimse.Pdu.Decoder do
   end
 
   # Skip unknown user info sub-items
-  defp parse_user_info_items(<<_type, 0x00, len::16, _data::binary-size(len), rest::binary>>, ui) do
+  defp parse_user_info_items(
+         <<_type, _reserved, len::16, _data::binary-size(len), rest::binary>>,
+         ui
+       ) do
     parse_user_info_items(rest, ui)
   end
 
