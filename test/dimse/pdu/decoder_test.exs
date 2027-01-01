@@ -81,9 +81,21 @@ defmodule Dimse.Pdu.DecoderTest do
       assert {:error, {:unknown_pdu_type, 0xFF}} = Decoder.decode(binary)
     end
 
-    test "non-zero reserved byte returns malformed_pdu" do
-      # second byte is 0x01 instead of 0x00 — no clause matches
-      binary = <<0x01, 0x01, 0::40>>
+    test "non-DICOM traffic with unknown PDU type rejects immediately instead of buffering" do
+      assert {:error, {:unknown_pdu_type, 0x47}} = Decoder.decode("GET / HTTP/1.1\r\n\r\n")
+
+      # TLS ClientHello (0x16, version 0x0301, large declared length)
+      tls_hello = <<0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00>>
+      assert {:error, {:unknown_pdu_type, 0x16}} = Decoder.decode(tls_hello)
+    end
+
+    test "non-zero reserved byte in PDU header is ignored per PS3.8" do
+      binary = <<0x05, 0x01, 4::32, 0::32>>
+      assert {:ok, %Pdu.ReleaseRq{}, <<>>} = Decoder.decode(binary)
+    end
+
+    test "fixed-length PDU with invalid length returns malformed_pdu" do
+      binary = <<0x05, 0x00, 8::32, 0::64>>
       assert {:error, :malformed_pdu} = Decoder.decode(binary)
     end
 
@@ -413,6 +425,137 @@ defmodule Dimse.Pdu.DecoderTest do
 
       assert {:ok, %Pdu.ReleaseRq{}, rest} = Decoder.decode(stream)
       assert {:ok, %Pdu.ReleaseRp{}, <<>>} = Decoder.decode(rest)
+    end
+  end
+
+  describe "decode/1 reserved bytes per PS3.8" do
+    test "ignores non-zero reserved bytes in incomplete and complete PDU headers" do
+      incomplete = <<0x01, 0xFF, 100::32, "abc">>
+      assert {:incomplete, ^incomplete} = Decoder.decode(incomplete)
+
+      assert {:ok, %Pdu.ReleaseRq{}, <<>>} = Decoder.decode(<<0x05, 0xAA, 4::32, 0x11223344::32>>)
+      assert {:ok, %Pdu.ReleaseRp{}, <<>>} = Decoder.decode(<<0x06, 0xBB, 4::32, 0x55667788::32>>)
+
+      assert {:ok, %Pdu.AssociateRj{result: 1, source: 2, reason: 3}, <<>>} =
+               Decoder.decode(<<0x03, 0xCC, 4::32, 0xDD, 1, 2, 3>>)
+
+      assert {:ok, %Pdu.Abort{source: 2, reason: 6}, <<>>} =
+               Decoder.decode(<<0x07, 0xEE, 4::32, 0x12, 0x34, 2, 6>>)
+
+      pdv_payload = <<6::32, 1, 0x03, 1, 2, 3, 4>>
+
+      assert {:ok, %Pdu.PDataTf{pdv_items: [pdv]}, <<>>} =
+               Decoder.decode(<<0x04, 0x77, byte_size(pdv_payload)::32>> <> pdv_payload)
+
+      assert pdv.data == <<1, 2, 3, 4>>
+    end
+
+    test "ignores non-zero reserved bytes in A-ASSOCIATE-RQ items and sub-items" do
+      app_uid = "1.2.840.10008.3.1.1.1"
+      abs_uid = PduHelpers.verification_uid()
+      ts_uid = PduHelpers.implicit_vr_le()
+      impl_uid = "1.2.3.4.5"
+      impl_ver = "DCMTK_369"
+
+      app_ctx = <<0x10, 0x11, byte_size(app_uid)::16>> <> app_uid
+      abs_item = <<0x30, 0x22, byte_size(abs_uid)::16>> <> abs_uid
+      ts_item = <<0x40, 0x33, byte_size(ts_uid)::16>> <> ts_uid
+      # Matches DCMTK 3.6.9 sending 0xFF in presentation context reserved byte
+      pc_body = <<1, 0x00, 0xFF, 0xAA>> <> abs_item <> ts_item
+      pc_item = <<0x20, 0x44, byte_size(pc_body)::16>> <> pc_body
+
+      role_body = <<byte_size(abs_uid)::16, abs_uid::binary, 1, 0>>
+      ext_body = <<byte_size(abs_uid)::16, abs_uid::binary, 1, 2>>
+
+      common_body =
+        <<byte_size(abs_uid)::16, abs_uid::binary, byte_size(abs_uid)::16, abs_uid::binary,
+          0::16>>
+
+      id_body = <<1, 1, 4::16, "user", 0::16>>
+
+      ui_sub_items =
+        <<0x51, 0x55, 4::16, 16_384::32>> <>
+          <<0x52, 0x66, byte_size(impl_uid)::16>> <>
+          impl_uid <>
+          <<0x54, 0x77, byte_size(role_body)::16>> <>
+          role_body <>
+          <<0x55, 0x88, byte_size(impl_ver)::16>> <>
+          impl_ver <>
+          <<0x56, 0x99, byte_size(ext_body)::16>> <>
+          ext_body <>
+          <<0x57, 0xAA, byte_size(common_body)::16>> <>
+          common_body <>
+          <<0x58, 0xBB, byte_size(id_body)::16>> <>
+          id_body <>
+          <<0x99, 0xCC, 2::16, 0, 1>>
+
+      ui_item = <<0x50, 0xDD, byte_size(ui_sub_items)::16>> <> ui_sub_items
+      unknown_item = <<0x98, 0xEE, 1::16, 0x42>>
+
+      header =
+        <<1::16, 0xBEEF::16>> <>
+          PduHelpers.pad_ae("DIMSE") <>
+          PduHelpers.pad_ae("DCMTK_SCU") <> :binary.copy(<<0x5A>>, 32)
+
+      payload = header <> app_ctx <> pc_item <> unknown_item <> ui_item
+      binary = <<0x01, 0xFF, byte_size(payload)::32>> <> payload
+
+      assert {:ok, %Pdu.AssociateRq{} = rq, <<>>} = Decoder.decode(binary)
+      assert rq.application_context == app_uid
+
+      assert [
+               %Pdu.PresentationContext{
+                 id: 1,
+                 abstract_syntax: ^abs_uid,
+                 transfer_syntaxes: [^ts_uid]
+               }
+             ] =
+               rq.presentation_contexts
+
+      assert rq.user_information.max_pdu_length == 16_384
+      assert rq.user_information.implementation_uid == impl_uid
+      assert rq.user_information.implementation_version == impl_ver
+
+      assert [%Pdu.RoleSelection{sop_class_uid: ^abs_uid, scu_role: true, scp_role: false}] =
+               rq.user_information.role_selections
+
+      assert [%Pdu.SopClassExtendedNegotiation{sop_class_uid: ^abs_uid}] =
+               rq.user_information.sop_class_extended
+
+      assert [%Pdu.SopClassCommonExtendedNegotiation{sop_class_uid: ^abs_uid}] =
+               rq.user_information.sop_class_common_extended
+
+      assert %Pdu.UserIdentity{primary_field: "user"} = rq.user_information.user_identity
+    end
+
+    test "ignores non-zero reserved bytes in A-ASSOCIATE-AC 0x21 and 0x59 items" do
+      app_uid = "1.2.840.10008.3.1.1.1"
+      ts_uid = PduHelpers.explicit_vr_le()
+      app_ctx = <<0x10, 0x12, byte_size(app_uid)::16>> <> app_uid
+      ts_item = <<0x40, 0x34, byte_size(ts_uid)::16>> <> ts_uid
+      pc_body = <<1, 0xAA, 0, 0xBB>> <> ts_item
+      pc_item = <<0x21, 0x56, byte_size(pc_body)::16>> <> pc_body
+
+      id_ac_body = <<4::16, "resp">>
+
+      ui_item =
+        <<0x50, 0x78, 4 + byte_size(id_ac_body)::16, 0x59, 0x9A, byte_size(id_ac_body)::16>> <>
+          id_ac_body
+
+      header =
+        <<1::16, 0xCAFE::16>> <>
+          PduHelpers.pad_ae("DIMSE") <>
+          PduHelpers.pad_ae("DCMTK_SCU") <> :binary.copy(<<0x01>>, 32)
+
+      payload = header <> app_ctx <> pc_item <> ui_item
+      binary = <<0x02, 0xAB, byte_size(payload)::32>> <> payload
+
+      assert {:ok, %Pdu.AssociateAc{} = ac, <<>>} = Decoder.decode(binary)
+
+      assert [%Pdu.PresentationContext{id: 1, result: 0, transfer_syntaxes: [^ts_uid]}] =
+               ac.presentation_contexts
+
+      assert %Pdu.UserIdentityAc{server_response: "resp"} = ac.user_information.user_identity_ac
     end
   end
 end
