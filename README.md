@@ -49,7 +49,7 @@ Add `dimse` to your `mix.exs` dependencies:
 ```elixir
 def deps do
   [
-    {:dimse, "~> 0.8"}
+    {:dimse, "~> 0.9"}
   ]
 end
 ```

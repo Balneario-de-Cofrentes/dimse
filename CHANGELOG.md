@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
 ### Changed
 
 - Minimum supported versions are now Elixir 1.17 and Erlang/OTP 27; Elixir 1.16 / OTP 26 are no longer tested in CI. The locked `ranch` moves to 2.4.0, which requires OTP 27. The `ranch` requirement stays `~> 2.1`: Dimse uses no API newer than 2.1.
+- Implementation version bumped to `DIMSE_0.9.0`.
 
 ### Fixed
 
@@ -321,7 +324,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Telemetry event definitions for association lifecycle and PDU I/O
 - CI workflow with Elixir 1.16/1.17/1.18 matrix
 
-[Unreleased]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.8.9...HEAD
+[Unreleased]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.8.9...v0.9.0
 [0.8.9]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/Balneario-de-Cofrentes/dimse/compare/v0.8.6...v0.8.7
